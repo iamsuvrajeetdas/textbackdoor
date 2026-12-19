@@ -1,0 +1,315 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Backdoor search</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --bg: #f4f4f5;
+      --panel: #fff;
+      --ink: #18181b;
+      --muted: #71717a;
+      --line: #e4e4e7;
+      --accent: #1d4ed8;
+      --mark: #fde68a;
+      --chip: #f4f4f5;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font: 15px/1.45 ui-sans-serif, system-ui, sans-serif;
+      color: var(--ink);
+      background: var(--bg);
+    }
+    header {
+      padding: 20px 24px 8px;
+    }
+    h1 { font-size: 22px; margin: 0 0 4px; font-weight: 650; }
+    .sub { color: var(--muted); margin: 0; max-width: 62ch; }
+    main {
+      display: grid;
+      grid-template-columns: minmax(280px, 420px) 1fr;
+      gap: 16px;
+      padding: 16px 24px 32px;
+    }
+    .panel {
+      background: var(--panel);
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      min-height: 70vh;
+    }
+    .search-wrap { padding: 14px; border-bottom: 1px solid var(--line); }
+    label { display: block; font-size: 12px; color: var(--muted); margin-bottom: 6px; }
+    input[type="search"] {
+      width: 100%;
+      font: inherit;
+      padding: 10px 12px;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      background: #fff;
+    }
+    input[type="search"]:focus { outline: 2px solid var(--accent); border-color: transparent; }
+    .scopes { display: flex; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
+    .scopes button {
+      font: inherit;
+      font-size: 13px;
+      border: 1px solid var(--line);
+      background: var(--chip);
+      border-radius: 999px;
+      padding: 4px 10px;
+      cursor: pointer;
+    }
+    .scopes button[aria-pressed="true"] {
+      background: #dbeafe;
+      border-color: #93c5fd;
+      color: #1e3a8a;
+    }
+    .results { padding: 8px 0 16px; }
+    .section { margin: 8px 0 4px; }
+    .section h2 {
+      font-size: 12px;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+      color: var(--muted);
+      margin: 10px 14px 4px;
+      font-weight: 650;
+    }
+    .hit {
+      display: block;
+      width: 100%;
+      text-align: left;
+      border: 0;
+      background: transparent;
+      padding: 8px 14px;
+      cursor: pointer;
+      font: inherit;
+      color: inherit;
+    }
+    .hit:hover, .hit[aria-current="true"] { background: #f4f4f5; }
+    .hit strong { display: block; font-weight: 650; }
+    .hit span { color: var(--muted); font-size: 13px; }
+    mark { background: var(--mark); color: inherit; padding: 0 1px; border-radius: 2px; }
+    .reader { padding: 20px 22px 28px; }
+    .reader h2 { margin: 0 0 6px; font-size: 20px; }
+    .meta { color: var(--muted); font-size: 13px; margin-bottom: 16px; }
+    .body { white-space: pre-wrap; }
+    .empty { color: var(--muted); padding: 18px 14px; }
+    @media (max-width: 800px) {
+      main { grid-template-columns: 1fr; }
+      .panel { min-height: 0; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Search</h1>
+    <p class="sub">Same shape as Notes: the field updates on each change, scope tokens narrow the kind, and results split into suggestions, top hits, notes, and attachments. Ranking here is local. It is not Apple’s ranking strategy.</p>
+  </header>
+  <main>
+    <section class="panel" aria-label="Search results">
+      <div class="search-wrap">
+        <label for="q">Search notes and attachments</label>
+        <input id="q" type="search" placeholder="Search" autocomplete="off" />
+        <div class="scopes" role="group" aria-label="Search scope">
+          <button type="button" data-scope="all" aria-pressed="true">All</button>
+          <button type="button" data-scope="note" aria-pressed="false">Notes</button>
+          <button type="button" data-scope="attachment" aria-pressed="false">Attachments</button>
+        </div>
+      </div>
+      <div id="results" class="results"></div>
+    </section>
+    <article class="panel reader" id="reader" aria-live="polite">
+      <h2>No selection</h2>
+      <p class="meta">Open a result to see the match highlighted.</p>
+    </article>
+  </main>
+  <script>
+    const records = [
+      { id: "n1", kind: "note", title: "Resend — founder draft", folder: "Outreach", body: "Hi, saw Resend's latest launch week. I rebuilt email delivery at my last job and cut bounces by 40%. 20 min next week?" },
+      { id: "n2", kind: "note", title: "PostHog intro", folder: "Outreach", body: "Hey,\n\nExploring synergies. Product engineer at PostHog. I have three years of backend in payments, seed to series A, remote." },
+      { id: "n3", kind: "note", title: "Morning picks", folder: "Chat", body: "top pick: Resend, the email API. your infra background is kinda perfect for them. only seed to series A, remote is fine." },
+      { id: "n4", kind: "note", title: "Reply from Resend", folder: "Inbox", body: "ok don't freak out but your intro got a reply. Follow-ups stop when a founder replies. Full reply lands in your inbox." },
+      { id: "n5", kind: "note", title: "This week's search", folder: "Chat", body: "how's my search going? this week: 12 emails out, 3 replies, 1 interview." },
+      { id: "a1", kind: "attachment", title: "Arjun_Mehta_Resume.pdf", folder: "Files", body: "Backend engineer. 3 yrs of backend in payments, seed to series A. Rebuilt email delivery and cut bounces by 40%." },
+      { id: "a2", kind: "attachment", title: "Resend launch notes.txt", folder: "Files", body: "Launch week recap. Email API. Bounces, deliverability, founder is the reader." }
+    ];
+
+    const q = document.querySelector("#q");
+    const results = document.querySelector("#results");
+    const reader = document.querySelector("#reader");
+    let scope = "all";
+    let selected = null;
+
+    document.querySelectorAll(".scopes button").forEach((button) => {
+      button.addEventListener("click", () => {
+        scope = button.dataset.scope;
+        document.querySelectorAll(".scopes button").forEach((other) => {
+          other.setAttribute("aria-pressed", other === button ? "true" : "false");
+        });
+        render();
+      });
+    });
+
+    q.addEventListener("input", () => {
+      selected = null;
+      render();
+    });
+
+    function termsOf(raw) {
+      return raw.trim().toLowerCase().split(/\s+/).filter(Boolean);
+    }
+
+    function ranges(text, terms) {
+      const hay = text.toLowerCase();
+      const found = [];
+      for (const term of terms) {
+        let from = 0;
+        while (from < hay.length) {
+          const at = hay.indexOf(term, from);
+          if (at < 0) break;
+          found.push([at, at + term.length]);
+          from = at + term.length;
+        }
+      }
+      found.sort((a, b) => a[0] - b[0]);
+      const merged = [];
+      for (const span of found) {
+        const last = merged[merged.length - 1];
+        if (!last || span[0] > last[1]) merged.push(span.slice());
+        else last[1] = Math.max(last[1], span[1]);
+      }
+      return merged;
+    }
+
+    function score(record, terms) {
+      const title = record.title.toLowerCase();
+      const body = record.body.toLowerCase();
+      const phrase = terms.join(" ");
+      let value = 0;
+      if (phrase && title.includes(phrase)) value += 100;
+      if (terms.every((term) => title.includes(term))) value += 80;
+      if (terms.some((term) => title.startsWith(term))) value += 30;
+      if (terms.every((term) => body.includes(term))) value += 40;
+      else if (terms.some((term) => body.includes(term))) value += 10;
+      return value;
+    }
+
+    function snippet(text, spans) {
+      if (!spans.length) return text.slice(0, 120);
+      const start = Math.max(0, spans[0][0] - 36);
+      const end = Math.min(text.length, spans[0][1] + 72);
+      const prefix = start > 0 ? "…" : "";
+      const suffix = end < text.length ? "…" : "";
+      return prefix + highlight(text.slice(start, end), spans, start) + suffix;
+    }
+
+    function highlight(text, spans, origin) {
+      let html = "";
+      let cursor = 0;
+      const local = spans
+        .map(([a, b]) => [a - origin, b - origin])
+        .filter(([a, b]) => b > 0 && a < text.length);
+      for (const [a, b] of local) {
+        const from = Math.max(0, a);
+        const to = Math.min(text.length, b);
+        html += escape(text.slice(cursor, from));
+        html += "<mark>" + escape(text.slice(from, to)) + "</mark>";
+        cursor = to;
+      }
+      html += escape(text.slice(cursor));
+      return html;
+    }
+
+    function escape(value) {
+      return value.replace(/[&<>"]/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[ch]));
+    }
+
+    function suggestions(terms) {
+      if (terms.length !== 1 || terms[0].length < 2) return [];
+      const prefix = terms[0];
+      return records
+        .filter((record) => scope === "all" || record.kind === scope)
+        .filter((record) => record.title.toLowerCase().includes(prefix) && record.title.toLowerCase() !== prefix)
+        .slice(0, 3)
+        .map((record) => record.title);
+    }
+
+    function render() {
+      const terms = termsOf(q.value);
+      if (!terms.length) {
+        results.innerHTML = '<p class="empty">Type to search notes and attachments.</p>';
+        paintReader(null);
+        return;
+      }
+      const pool = records.filter((record) => scope === "all" || record.kind === scope);
+      const ranked = pool
+        .map((record) => {
+          const titleSpans = ranges(record.title, terms);
+          const bodySpans = ranges(record.body, terms);
+          return { record, titleSpans, bodySpans, value: score(record, terms) };
+        })
+        .filter((row) => row.value > 0)
+        .sort((a, b) => b.value - a.value || a.record.title.localeCompare(b.record.title));
+
+      const suggested = suggestions(terms);
+      const top = ranked.filter((row) => row.value >= 100).slice(0, 2);
+      const topIds = new Set(top.map((row) => row.record.id));
+      const notes = ranked.filter((row) => row.record.kind === "note" && !topIds.has(row.record.id));
+      const attachments = ranked.filter((row) => row.record.kind === "attachment" && !topIds.has(row.record.id));
+
+      const parts = [];
+      if (suggested.length) {
+        parts.push(section("Suggestions", suggested.map((title) => {
+          return `<button class="hit" data-suggest="${escape(title)}"><strong>${highlight(title, ranges(title, terms), 0)}</strong><span>Suggested title</span></button>`;
+        }).join("")));
+      }
+      parts.push(section("Top Hits", top.map(rowHtml).join("")));
+      parts.push(section("Notes", notes.map(rowHtml).join("")));
+      parts.push(section("Attachments", attachments.map(rowHtml).join("")));
+      const html = parts.filter(Boolean).join("");
+      results.innerHTML = html || '<p class="empty">No results.</p>';
+      results.querySelectorAll(".hit[data-id]").forEach((button) => {
+        button.addEventListener("click", () => {
+          selected = button.dataset.id;
+          render();
+        });
+      });
+      results.querySelectorAll(".hit[data-suggest]").forEach((button) => {
+        button.addEventListener("click", () => {
+          q.value = button.dataset.suggest;
+          selected = null;
+          render();
+        });
+      });
+      const current = ranked.find((row) => row.record.id === selected) || ranked[0] || null;
+      if (current) selected = current.record.id;
+      paintReader(current);
+    }
+
+    function section(title, inner) {
+      if (!inner) return "";
+      return `<div class="section"><h2>${title}</h2>${inner}</div>`;
+    }
+
+    function rowHtml(row) {
+      const current = row.record.id === selected ? ' aria-current="true"' : "";
+      const where = row.bodySpans.length ? row.record.body : row.record.title;
+      const spans = row.bodySpans.length ? row.bodySpans : row.titleSpans;
+      return `<button class="hit" data-id="${row.record.id}"${current}><strong>${highlight(row.record.title, row.titleSpans, 0)}</strong><span>${snippet(where, spans)}</span></button>`;
+    }
+
+    function paintReader(row) {
+      if (!row) {
+        reader.innerHTML = "<h2>No selection</h2><p class=\"meta\">Open a result to see the match highlighted.</p>";
+        return;
+      }
+      const { record, titleSpans, bodySpans } = row;
+      reader.innerHTML = `<h2>${highlight(record.title, titleSpans, 0)}</h2><p class="meta">${record.kind === "note" ? "Note" : "Attachment"} · ${escape(record.folder)}</p><div class="body">${highlight(record.body, bodySpans, 0)}</div>`;
+    }
+
+    render();
+  </script>
+</body>
+</html>
